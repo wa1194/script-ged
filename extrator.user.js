@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         5. [INDEPENDENTE] Extrator e Banco de Dados GED V5 + Fullscreen e Print
+// @name         5.2 [INDEPENDENTE] Extrator e Banco de Dados GED V5 + Fullscreen e Excel
 // @namespace    http://tampermonkey.net/
-// @version      5.1
-// @description  Filtro de visibilidade, tela cheia e impressão de turmas isoladas.
+// @version      5.2
+// @description  Filtro de visibilidade, tela cheia e exportação para Excel.
 // @author       Walter / AI
 // @match        *://sigeduca.seduc.mt.gov.br/ged/*hwgedteladocumento.aspx*
 // @grant        none
@@ -11,10 +11,13 @@
 (function() {
     'use strict';
 
+    // Ocultar o painel do script ao imprimir a página nativa do Sigeduca
+    const style = document.createElement('style');
+    style.innerHTML = `@media print { #gedBotPanel { display: none !important; } }`;
+    document.head.appendChild(style);
+
     const nomesMeses = ["", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-    // Mantivemos o bloqueio de impressão na página principal para evitar erros do Sigeduca,
-    // mas criamos uma função nova para imprimir em uma aba separada (veja abaixo).
     window.print = function() { console.log('Impressão da página principal bloqueada pelo script.'); };
 
     // --- FUNÇÕES DO BANCO DE DADOS ---
@@ -26,7 +29,7 @@
     painel.id = "gedBotPanel";
     painel.innerHTML = `
         <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #444; padding-bottom: 10px;">
-            <h2 style='margin:0; font-size:16px;'>🤖 SCANNER GED V5.1</h2>
+            <h2 style='margin:0; font-size:16px;'>🤖 SCANNER GED V5.2</h2>
             <div>
                 <button id="btnAbaExtrair" style="background:#3498db; color:#fff; border:none; padding:6px 12px; cursor:pointer; border-radius:4px; margin-right:5px;">📥 Extrair</button>
                 <button id="btnAbaBanco" style="background:#f39c12; color:#fff; border:none; padding:6px 12px; cursor:pointer; border-radius:4px; margin-right:5px;">🗄️ Ver Banco</button>
@@ -46,7 +49,7 @@
             <div style="margin-bottom:10px; display:flex; gap:10px;">
                 <select id="selectSerie" style="padding:5px; border-radius:4px; flex:1;"></select>
                 <input type="text" id="inputPesquisa" placeholder="Pesquisar aluno..." style="padding:5px; border-radius:4px; flex:1.5;">
-                <button id="btnImprimirTurma" style="background:#2c3e50; color:#fff; border:1px solid #fff; padding:5px 10px; cursor:pointer; border-radius:4px; flex:0.5;" title="Imprimir a turma selecionada">🖨️ Imprimir</button>
+                <button id="btnExportarExcel" style="background:#217346; color:#fff; border:1px solid #fff; padding:5px 10px; cursor:pointer; border-radius:4px; flex:0.5;" title="Baixar relatório em Excel">📊 Excel</button>
             </div>
             <div id="areaBanco" style="background:#fff; color:#000; max-height:300px; overflow-y:auto; padding:10px; font-size:12px; border-radius:4px; text-align:left;">
                 Selecione uma série para visualizar.
@@ -61,11 +64,11 @@
 
     // --- CONTROLES DA INTERFACE ---
     let isMinimized = false;
-    let isMaximized = false; // NOVO: Controle de Tela Cheia
+    let isMaximized = false;
 
     document.getElementById('btnMinimizar').onclick = () => {
         isMinimized = !isMinimized;
-        isMaximized = false; // Se minimizar, sai da tela cheia
+        isMaximized = false;
         document.getElementById('btnMaximizar').innerText = "🗖";
 
         document.getElementById('abaExtracao').style.display = isMinimized ? 'none' : 'block';
@@ -80,14 +83,13 @@
         document.getElementById('btnMinimizar').innerText = isMinimized ? "⬜" : "_";
     };
 
-    // NOVO: Lógica de Maximizar (Fullscreen)
     document.getElementById('btnMaximizar').onclick = () => {
         isMaximized = !isMaximized;
         if (isMinimized) {
-            isMinimized = false; // Tira do minimizado se estiver
+            isMinimized = false;
             document.getElementById('btnMinimizar').innerText = "_";
             document.getElementById('abaExtracao').style.display = 'none';
-            document.getElementById('abaBanco').style.display = 'block'; // Abre direto no banco ao maximizar
+            document.getElementById('abaBanco').style.display = 'block';
         }
 
         if (isMaximized) {
@@ -97,7 +99,7 @@
             painel.style.right = "2.5vw";
             document.getElementById('areaBanco').style.maxHeight = "75vh";
             document.getElementById('areaResultado').style.maxHeight = "75vh";
-            document.getElementById('btnMaximizar').innerText = "🗗"; // Ícone de restaurar
+            document.getElementById('btnMaximizar').innerText = "🗗";
         } else {
             painel.style.width = "450px";
             painel.style.height = "auto";
@@ -105,7 +107,7 @@
             painel.style.right = "10px";
             document.getElementById('areaBanco').style.maxHeight = "300px";
             document.getElementById('areaResultado').style.maxHeight = "350px";
-            document.getElementById('btnMaximizar').innerText = "🗖"; // Ícone de maximizar
+            document.getElementById('btnMaximizar').innerText = "🗖";
         }
     };
 
@@ -132,8 +134,8 @@
         }
     };
 
-    // NOVO: Lógica de Impressão da Turma Selecionada
-    document.getElementById('btnImprimirTurma').onclick = () => {
+    // NOVO: Lógica de Exportação para Excel (CSV)
+    document.getElementById('btnExportarExcel').onclick = () => {
         let serie = document.getElementById('selectSerie').value;
         if(!serie) {
             alert("Por favor, selecione uma série/turma primeiro!");
@@ -147,77 +149,55 @@
             return;
         }
 
+        // Ordena por nome
         alunosDaSerie.sort((a, b) => a.nome.localeCompare(b.nome));
 
-        // Cria o HTML para a página de impressão
-        let htmlImpressao = `
-            <html>
-            <head>
-                <title>Relatório - ${serie}</title>
-                <style>
-                    body { font-family: Arial, sans-serif; padding: 20px; }
-                    h2 { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; }
-                    table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 12px; }
-                    th, td { border: 1px solid #000; padding: 6px; text-align: left; }
-                    th { background-color: #f2f2f2; }
-                    .falta-red { color: red; font-weight: bold; }
-                    @media print {
-                        button { display: none; } /* Esconde o botão na hora de imprimir */
-                    }
-                </style>
-            </head>
-            <body>
-                <h2>Relatório de Faltas - Turma: ${serie}</h2>
-                <button onclick="window.print()" style="padding:10px; font-size:14px; cursor:pointer; margin-bottom:15px;">🖨️ Iniciar Impressão</button>
-                <table>
-                    <tr>
-                        <th style="width: 50%;">Nome do Aluno (Matrícula)</th>
-                        <th>Detalhamento de Faltas por Mês</th>
-                        <th style="text-align: center; width: 10%;">Total de Faltas</th>
-                    </tr>
-        `;
+        // Descobre quais meses têm dados registrados nesta turma
+        let mesesUsados = new Set();
+        alunosDaSerie.forEach(a => {
+            Object.keys(a.faltasPorMes).forEach(m => mesesUsados.add(parseInt(m)));
+        });
+        let mesesOrdenados = Array.from(mesesUsados).sort((a,b) => a - b);
 
+        // Monta o cabeçalho do arquivo
+        let csvContent = "Nome do Aluno;Matrícula;";
+        mesesOrdenados.forEach(m => {
+            csvContent += `${nomesMeses[m]};`;
+        });
+        csvContent += "Total de Faltas\n";
+
+        // Preenche as linhas de cada aluno
         alunosDaSerie.forEach(aluno => {
-            let histFaltas = "";
+            // A matrícula vai com '=""' para o Excel não transformar os zeros à esquerda em número comum
+            let linha = `"${aluno.nome}";="${aluno.matricula}";`;
             let somaTotal = 0;
-            for(let m in aluno.faltasPorMes) {
-                let f = aluno.faltasPorMes[m];
-                somaTotal += f;
-                let cor = f > 0 ? "falta-red" : "";
-                if(f > 0) { // Na impressão, geralmente só queremos destacar quem tem falta (opcional)
-                    histFaltas += `<span class="${cor}">${nomesMeses[m]}: ${f}</span> | `;
-                } else {
-                    histFaltas += `<span>${nomesMeses[m]}: ${f}</span> | `;
-                }
-            }
-            // Remove o último " | "
-            histFaltas = histFaltas.slice(0, -3);
 
-            htmlImpressao += `
-                <tr>
-                    <td><b>${aluno.nome}</b><br><span style="font-size:10px; color:#555;">${aluno.matricula}</span></td>
-                    <td>${histFaltas || "Sem registros"}</td>
-                    <td style="text-align: center; font-weight: bold; font-size: 14px;">${somaTotal}</td>
-                </tr>
-            `;
+            mesesOrdenados.forEach(m => {
+                let faltas = aluno.faltasPorMes[m] || 0;
+                somaTotal += faltas;
+                linha += `${faltas};`;
+            });
+
+            linha += `${somaTotal}\n`;
+            csvContent += linha;
         });
 
-        htmlImpressao += `
-                </table>
-            </body>
-            </html>
-        `;
+        // O \uFEFF força o Excel a reconhecer o formato UTF-8 (mantendo a acentuação correta)
+        let blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
+        let url = URL.createObjectURL(blob);
 
-        // Abre uma nova janela e joga o HTML lá dentro
-        let printWindow = window.open('', '_blank');
-        printWindow.document.write(htmlImpressao);
-        printWindow.document.close();
+        let link = document.createElement("a");
+        link.setAttribute("href", url);
+        // Gera um nome de arquivo limpo, removendo caracteres especiais da série
+        let nomeArquivo = `Relatorio_Faltas_${serie.replace(/[^a-zA-Z0-9 ]/g, "").trim().replace(/\s+/g, "_")}.csv`;
+        link.setAttribute("download", nomeArquivo);
 
-        // Foca na nova janela (alguns navegadores exigem isso)
-        printWindow.focus();
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
     };
 
-    // --- LÓGICA DE EXTRAÇÃO BLINDADA (Inalterada, apenas formatada) ---
+    // --- LÓGICA DE EXTRAÇÃO BLINDADA ---
     document.getElementById('btnTestar').onclick = () => {
         document.getElementById('areaResultado').innerHTML = "<b>Analisando visibilidade das tabelas...</b>";
         setTimeout(executarScanner, 500);
